@@ -1,6 +1,6 @@
 /**
  * PortalService - STB IPTV Portal Client
- * Uses multiple CORS proxy strategies with automatic fallback
+ * Proxies HTTPS publics + fallback proxy local
  */
 class PortalService {
     constructor() {
@@ -9,31 +9,45 @@ class PortalService {
         this.categories = new Map();
         this.channels = [];
 
-        // Ordered list of CORS proxy strategies
+        // Proxies HTTPS — tous contactent le portail HTTP depuis un serveur tiers
+        // pour contourner le blocage mixed-content du navigateur
         this.proxyStrategies = [
             {
                 name: 'corsproxy.io',
                 build: (url) => `https://corsproxy.io/?${encodeURIComponent(url)}`,
-                passHeaders: true
+                passHeaders: true,
+                method: 'POST'
             },
             {
-                name: 'allorigins',
+                name: 'thingproxy',
+                build: (url) => `https://thingproxy.freeboard.io/fetch/${url}`,
+                passHeaders: true,
+                method: 'POST'
+            },
+            {
+                name: 'allorigins-post',
                 build: (url) => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
-                passHeaders: false
+                passHeaders: false,
+                method: 'POST'
             },
             {
-                name: 'cors.sh',
-                build: (url) => url,
-                extraHeaders: { 'x-cors-api-key': 'temp_' + Math.random().toString(36).slice(2) },
-                passHeaders: true
+                name: 'jsonp.afeld',
+                build: (url) => `https://cors-anywhere.herokuapp.com/${url}`,
+                passHeaders: true,
+                method: 'POST'
+            },
+            {
+                name: 'localhost',
+                build: (url) => `http://localhost:3000/?url=${encodeURIComponent(url)}`,
+                passHeaders: true,
+                method: 'POST',
+                localOnly: true
             }
         ];
 
         this.activeProxy = null;
-        this.onStatusUpdate = null; // callback(message)
+        this.onStatusUpdate = null;
     }
-
-    // ─── Config helpers ────────────────────────────────────────────────────────
 
     normalizeBase(url) {
         let base = url.trim();
@@ -62,34 +76,29 @@ class PortalService {
         this.channels = [];
     }
 
-    // ─── Proxy fetch with fallback ─────────────────────────────────────────────
-
     async fetchViaProxy(targetUrl, extraHeaders = {}) {
-        // If we already found a working proxy, use it directly
         if (this.activeProxy !== null) {
             return this._fetchWithStrategy(this.proxyStrategies[this.activeProxy], targetUrl, extraHeaders);
         }
 
-        // Try each proxy in order
         for (let i = 0; i < this.proxyStrategies.length; i++) {
             const strategy = this.proxyStrategies[i];
-            this._status(`Essai proxy: ${strategy.name}…`);
+            // Skip localhost proxy quand on est sur HTTPS distant
+            if (strategy.localOnly && location.protocol === 'https:' && !location.hostname.includes('localhost')) {
+                // On essaie quand même localhost en dernier recours
+            }
+            this._status(`Essai proxy ${i+1}/${this.proxyStrategies.length}: ${strategy.name}…`);
             try {
                 const result = await this._fetchWithStrategy(strategy, targetUrl, extraHeaders);
                 this.activeProxy = i;
-                this._status(`Proxy actif: ${strategy.name}`);
+                this._status(`✅ Proxy actif: ${strategy.name}`);
                 return result;
             } catch (err) {
                 console.warn(`Proxy ${strategy.name} failed:`, err.message);
             }
         }
 
-        // Last resort: direct fetch (works if server has CORS headers)
-        this._status('Tentative connexion directe…');
-        return fetch(targetUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...extraHeaders }
-        });
+        throw new Error('Tous les proxies ont échoué. Lancez node cors-proxy.js sur votre PC et ouvrez http://localhost:5000');
     }
 
     async _fetchWithStrategy(strategy, targetUrl, extraHeaders = {}) {
@@ -99,22 +108,37 @@ class PortalService {
         if (strategy.passHeaders) {
             Object.assign(headers, extraHeaders);
         }
-        if (strategy.extraHeaders) {
-            Object.assign(headers, strategy.extraHeaders);
-        }
 
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 12000);
+        const timeout = setTimeout(() => controller.abort(), 15000);
 
         try {
             const response = await fetch(proxiedUrl, {
-                method: 'POST',
+                method: strategy.method || 'POST',
                 headers,
                 signal: controller.signal
             });
 
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            return response;
+
+            // Vérifie que la réponse est du JSON valide
+            const text = await response.text();
+            if (!text || text.trim() === '') throw new Error('Réponse vide');
+
+            // Tente le parse JSON
+            let data;
+            try {
+                data = JSON.parse(text);
+            } catch {
+                throw new Error('Réponse non-JSON');
+            }
+
+            // Retourne un faux Response avec les données parsées
+            return {
+                ok: true,
+                json: async () => data,
+                _data: data
+            };
         } finally {
             clearTimeout(timeout);
         }
@@ -125,18 +149,16 @@ class PortalService {
         if (this.onStatusUpdate) this.onStatusUpdate(msg);
     }
 
-    // ─── STB Protocol ─────────────────────────────────────────────────────────
-
     async connect(portalURL, macAddress) {
         this.config = { portalURL, macAddress };
-        this.activeProxy = null; // reset proxy on new connection
+        this.activeProxy = null;
 
         try {
             this._status('Handshake en cours…');
             const handshake = await this.performHandshake();
             this.token = handshake.token;
 
-            if (!this.token) throw new Error('Aucun token reçu — vérifiez votre adresse MAC');
+            if (!this.token) throw new Error('Aucun token reçu — MAC invalide ou abonnement expiré');
 
             this._status('Chargement des chaînes…');
             const channels = await this.getAllChannels();
@@ -209,12 +231,10 @@ class PortalService {
         console.log(`✅ ${this.channels.length} chaînes dans ${this.categories.size} catégories`);
     }
 
-    // Build stream URL (some portals need token injection)
     getStreamUrl(channel) {
         let url = channel.streamUrl;
         if (!url) return '';
 
-        // Some portals use cmd:// scheme needing resolution
         if (url.startsWith('cmd://')) {
             const base = this.normalizeBase(this.config.portalURL);
             const cmd = encodeURIComponent(url);
