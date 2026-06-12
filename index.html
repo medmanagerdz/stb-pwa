@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0d0d0f">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="STB Player">
+    <meta name="description" content="STB IPTV Player — lecteur TV en direct">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+    <title>STB Player</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div class="app">
+
+    <!-- ── Config Screen ─────────────────────────────────────────────── -->
+    <div id="config-screen" class="screen active">
+        <div class="config-card">
+            <div class="brand">
+                <span class="brand-icon">📺</span>
+                <h1>STB Player</h1>
+                <p>Portail IPTV — Accès par MAC</p>
+            </div>
+
+            <div class="form-group">
+                <label for="portal-url">URL du portail</label>
+                <input
+                    type="url"
+                    id="portal-url"
+                    class="input-field"
+                    placeholder="http://portal.exemple.com:8080/c/"
+                    autocomplete="url"
+                    inputmode="url"
+                >
+                <span class="input-hint">Ex: http://192.168.1.100:8080/c/</span>
+            </div>
+
+            <div class="form-group">
+                <label for="mac-address">Adresse MAC</label>
+                <input
+                    type="text"
+                    id="mac-address"
+                    class="input-field"
+                    placeholder="00:1A:79:XX:XX:XX"
+                    maxlength="17"
+                    autocomplete="off"
+                    inputmode="text"
+                    spellcheck="false"
+                >
+                <span class="input-hint">Format: 00:1A:79:XX:XX:XX</span>
+            </div>
+
+            <button id="connect-btn" class="btn-primary">🔌 Se connecter</button>
+
+            <div id="error-message" class="error-message hidden"></div>
+        </div>
+    </div>
+
+    <!-- ── Channels Screen ───────────────────────────────────────────── -->
+    <div id="channels-screen" class="screen">
+        <div class="channels-header">
+            <button id="back-config" class="btn-icon" aria-label="Retour">←</button>
+            <h2>Chaînes TV</h2>
+            <span id="connection-status"></span>
+        </div>
+
+        <div class="search-bar">
+            <input
+                type="search"
+                id="search-channels"
+                class="search-input"
+                placeholder="🔍  Rechercher une chaîne…"
+                autocomplete="off"
+            >
+        </div>
+
+        <div class="categories-tabs" id="categories-tabs" role="tablist"></div>
+
+        <div class="channels-grid" id="channels-grid" role="list"></div>
+    </div>
+
+    <!-- ── Player Screen ─────────────────────────────────────────────── -->
+    <div id="player-screen" class="screen">
+        <div class="player-wrap">
+            <video id="video-player" controls autoplay playsinline></video>
+
+            <div class="player-overlay">
+                <div class="player-meta">
+                    <span id="player-channel-name">—</span>
+                    <span id="player-channel-num"></span>
+                </div>
+                <div class="player-controls">
+                    <button id="fullscreen-btn" class="btn-player" aria-label="Plein écran">⛶</button>
+                    <button id="close-player" class="btn-player" aria-label="Fermer">✕</button>
+                </div>
+            </div>
+
+            <div id="player-error" class="hidden"></div>
+        </div>
+    </div>
+
+    <!-- ── Loading Overlay ───────────────────────────────────────────── -->
+    <div id="loading-overlay" class="loading-overlay hidden" role="status" aria-live="polite">
+        <div class="spinner"></div>
+        <p id="loading-message">Connexion…</p>
+    </div>
+
+</div>
+
+<!-- HLS.js for m3u8 stream support -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.4.12/hls.min.js"></script>
+<script src="js/portal-service.js"></script>
+<script src="js/player.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
